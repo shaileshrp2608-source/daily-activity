@@ -1025,6 +1025,204 @@ body {
   }
 }
 
+/* Header right & Sound button */
+.header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  margin-top: 8px;
+}
+
+.header-right .progress-widget {
+  margin-top: 0;
+}
+
+.sound-btn {
+  appearance: none;
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.sound-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.sound-btn:active {
+  transform: scale(0.95);
+}
+
+.sound-btn.is-active {
+  color: var(--primary);
+}
+
+.sound-active-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary);
+  border: 1.5px solid var(--surface);
+}
+
+.sound-btn.is-muted .sound-active-dot {
+  display: none;
+}
+
+/* Toggle stack inside edit modal */
+.toggle-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Sound & Alarm Settings Modal */
+.sound-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.setting-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.setting-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.setting-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.setting-row .repeat-toggle {
+  margin-left: 0;
+  flex-shrink: 0;
+}
+
+.test-sound-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.sound-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  background: var(--surface-subtle);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+}
+
+.sound-modal-footer {
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+/* Ringing Alarm Modal */
+.alarm-card {
+  text-align: center;
+  max-width: 380px;
+  padding: 26px 22px 22px;
+}
+
+.alarm-ring-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  margin: 0 auto 14px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: bellRing 0.9s ease-in-out infinite;
+}
+
+@keyframes bellRing {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  15% { transform: rotate(-14deg) scale(1.06); }
+  30% { transform: rotate(14deg) scale(1.06); }
+  45% { transform: rotate(-10deg) scale(1.04); }
+  60% { transform: rotate(10deg) scale(1.04); }
+  75% { transform: rotate(0deg) scale(1); }
+}
+
+.alarm-time-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+
+.alarm-title {
+  margin: 8px 0 0;
+  font-family: var(--font-serif);
+  font-size: 30px;
+  font-weight: 400;
+  line-height: 1.15;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.alarm-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.alarm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.alarm-actions .secondary-btn,
+.alarm-actions .primary-btn {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 96px;
+}
+
 /* Mobile responsiveness */
 @media (max-width: 520px) {
   .app-shell {
@@ -1051,4 +1249,10 @@ body {
   .form-row {
     grid-template-columns: 1fr;
   }
+
+  .sound-btn {
+    width: 36px;
+    height: 36px;
+  }
 }
+

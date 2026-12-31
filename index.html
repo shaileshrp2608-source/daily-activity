@@ -33,14 +33,24 @@
           <p id="date-subtitle" class="date-subtitle">Plan your day gently</p>
         </div>
 
-        <div class="progress-widget" aria-live="polite" title="Daily completion">
-          <svg class="progress-ring" width="60" height="60" viewBox="0 0 60 60" aria-hidden="true">
-            <circle class="progress-track" cx="30" cy="30" r="24" />
-            <circle id="progress-circle" class="progress-fill" cx="30" cy="30" r="24" />
-          </svg>
-          <div class="progress-label">
-            <span id="progress-pct" class="progress-pct">0%</span>
-            <span id="progress-count" class="progress-count">0/0</span>
+        <div class="header-right">
+          <button id="sound-settings-btn" class="sound-btn" type="button" aria-label="Sound and alarm settings" title="Sound & alarm">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+            <span id="sound-active-dot" class="sound-active-dot" aria-hidden="true"></span>
+          </button>
+
+          <div class="progress-widget" aria-live="polite" title="Daily completion">
+            <svg class="progress-ring" width="60" height="60" viewBox="0 0 60 60" aria-hidden="true">
+              <circle class="progress-track" cx="30" cy="30" r="24" />
+              <circle id="progress-circle" class="progress-fill" cx="30" cy="30" r="24" />
+            </svg>
+            <div class="progress-label">
+              <span id="progress-pct" class="progress-pct">0%</span>
+              <span id="progress-count" class="progress-count">0/0</span>
+            </div>
           </div>
         </div>
       </div>
@@ -172,11 +182,18 @@
           <label for="edit-note">Note (optional)</label>
           <textarea id="edit-note" rows="2" maxlength="240" placeholder="Add a short reminder or detail…"></textarea>
         </div>
-        <label class="repeat-toggle" for="edit-repeat">
-          <input id="edit-repeat" type="checkbox" />
-          <span class="toggle-visual" aria-hidden="true"></span>
-          <span>Repeat every day</span>
-        </label>
+        <div class="toggle-stack">
+          <label class="repeat-toggle" for="edit-repeat">
+            <input id="edit-repeat" type="checkbox" />
+            <span class="toggle-visual" aria-hidden="true"></span>
+            <span>Repeat every day</span>
+          </label>
+          <label class="repeat-toggle" for="edit-alarm">
+            <input id="edit-alarm" type="checkbox" />
+            <span class="toggle-visual" aria-hidden="true"></span>
+            <span>Ring alarm at scheduled time</span>
+          </label>
+        </div>
         <div class="modal-actions">
           <button id="modal-delete-btn" class="danger-btn" type="button">Delete</button>
           <div class="modal-right-actions">
@@ -185,6 +202,83 @@
           </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Sound & Alarm Settings Modal -->
+  <div id="sound-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sound-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="sound-modal-title">Sound &amp; Alarm</h2>
+        <button id="close-sound-modal-btn" class="icon-btn" type="button" aria-label="Close sound settings">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="sound-settings-body">
+        <label class="setting-row" for="setting-ting-enabled">
+          <div class="setting-text">
+            <span class="setting-title">Task “ting” sound</span>
+            <span class="setting-desc">Plays a chime when you add or finish a task</span>
+          </div>
+          <span class="repeat-toggle">
+            <input id="setting-ting-enabled" type="checkbox" />
+            <span class="toggle-visual" aria-hidden="true"></span>
+          </span>
+        </label>
+
+        <label class="setting-row" for="setting-alarm-enabled">
+          <div class="setting-text">
+            <span class="setting-title">Alarm for timed tasks</span>
+            <span class="setting-desc">Rings when a task’s scheduled time arrives</span>
+          </div>
+          <span class="repeat-toggle">
+            <input id="setting-alarm-enabled" type="checkbox" />
+            <span class="toggle-visual" aria-hidden="true"></span>
+          </span>
+        </label>
+
+        <div class="form-group">
+          <label for="setting-alarm-tone">Alarm tone</label>
+          <select id="setting-alarm-tone">
+            <option value="bell">Warm Bell</option>
+            <option value="soft">Soft Chime</option>
+            <option value="classic">Classic Alarm</option>
+          </select>
+        </div>
+
+        <div class="test-sound-row">
+          <button id="test-ting-btn" class="secondary-btn" type="button">Test “ting”</button>
+          <button id="test-alarm-btn" class="secondary-btn" type="button">Test alarm</button>
+        </div>
+
+        <p class="sound-note">
+          On iPhone, keep <strong>Daily</strong> open for alarms to ring (make sure Silent Mode isn’t muting media). iOS blocks web apps from sounding alarms while locked or closed.
+        </p>
+
+        <div class="modal-actions sound-modal-footer">
+          <button id="sound-done-btn" class="primary-btn" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ringing Alarm Modal -->
+  <div id="alarm-modal" class="modal-backdrop hidden" role="alertdialog" aria-modal="true" aria-labelledby="alarm-title">
+    <div class="modal-card alarm-card">
+      <div class="alarm-ring-icon" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+          <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+        </svg>
+      </div>
+      <p id="alarm-time-label" class="alarm-time-label">Alarm</p>
+      <h2 id="alarm-title" class="alarm-title">Time for your activity</h2>
+      <p id="alarm-note" class="alarm-note hidden"></p>
+      <div class="alarm-actions">
+        <button id="alarm-snooze-btn" class="secondary-btn" type="button">Snooze 5m</button>
+        <button id="alarm-dismiss-btn" class="secondary-btn" type="button">Dismiss</button>
+        <button id="alarm-done-btn" class="primary-btn" type="button">Mark done</button>
+      </div>
     </div>
   </div>
 

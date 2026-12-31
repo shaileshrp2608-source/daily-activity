@@ -1,4 +1,4 @@
-const CACHE_NAME = 'daily-activity-v2';
+const CACHE_NAME = 'daily-activity-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -29,18 +29,35 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request)
-        .then((response) => {
+  const req = event.request;
+  const isImage = /\.(png|svg|jpg|jpeg|webp)$/i.test(new URL(req.url).pathname);
+
+  if (isImage) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((response) => {
           if (response && response.status === 200 && response.type === 'basic') {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
           }
           return response;
-        })
-        .catch(() => caches.match('./index.html'));
-    })
+        });
+      })
+    );
+    return;
+  }
+
+  // Network-first for HTML/CSS/JS/manifest so installed PWAs pick up updates quickly
+  event.respondWith(
+    fetch(req)
+      .then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
   );
 });

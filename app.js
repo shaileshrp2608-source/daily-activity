@@ -3,6 +3,15 @@
 
   const STORAGE_KEY = 'daily_activity_app_v1';
   const RING_CIRCUMFERENCE = 2 * Math.PI * 24;
+  const ALARM_AUTO_STOP_MS = 60000;
+  const ALARM_REPEAT_MS = 2600;
+  const SNOOZE_MS = 5 * 60 * 1000;
+
+  const DEFAULT_SETTINGS = {
+    tingOnAdd: true,
+    alarmEnabled: true,
+    alarmTone: 'bell',
+  };
 
   const CATEGORIES = {
     general: 'General',
@@ -29,10 +38,18 @@
   let toastTimer = null;
   let deferredInstallPrompt = null;
 
+  // Audio & Alarm state
+  let audioCtx = null;
+  let ringingActivity = null;
+  let ringingDateKey = null;
+  let alarmLoopTimer = null;
+  let alarmStopTimer = null;
+
   // Elements
   const el = {
     dateHeading: document.getElementById('date-heading'),
     dateSubtitle: document.getElementById('date-subtitle'),
+    soundSettingsBtn: document.getElementById('sound-settings-btn'),
     progressCircle: document.getElementById('progress-circle'),
     progressPct: document.getElementById('progress-pct'),
     progressCount: document.getElementById('progress-count'),
@@ -62,13 +79,102 @@
     editCategory: document.getElementById('edit-category'),
     editNote: document.getElementById('edit-note'),
     editRepeat: document.getElementById('edit-repeat'),
+    editAlarm: document.getElementById('edit-alarm'),
     closeModalBtn: document.getElementById('close-modal-btn'),
     cancelEditBtn: document.getElementById('cancel-edit-btn'),
     modalDeleteBtn: document.getElementById('modal-delete-btn'),
+    soundModal: document.getElementById('sound-modal'),
+    closeSoundModalBtn: document.getElementById('close-sound-modal-btn'),
+    soundDoneBtn: document.getElementById('sound-done-btn'),
+    settingTingEnabled: document.getElementById('setting-ting-enabled'),
+    settingAlarmEnabled: document.getElementById('setting-alarm-enabled'),
+    settingAlarmTone: document.getElementById('setting-alarm-tone'),
+    testTingBtn: document.getElementById('test-ting-btn'),
+    testAlarmBtn: document.getElementById('test-alarm-btn'),
+    alarmModal: document.getElementById('alarm-modal'),
+    alarmTimeLabel: document.getElementById('alarm-time-label'),
+    alarmTitle: document.getElementById('alarm-title'),
+    alarmNote: document.getElementById('alarm-note'),
+    alarmSnoozeBtn: document.getElementById('alarm-snooze-btn'),
+    alarmDismissBtn: document.getElementById('alarm-dismiss-btn'),
+    alarmDoneBtn: document.getElementById('alarm-done-btn'),
     toast: document.getElementById('toast'),
     toastMessage: document.getElementById('toast-message'),
     toastUndoBtn: document.getElementById('toast-undo-btn'),
   };
+
+  // Web Audio synthesizer (works offline, no external audio files)
+  function getAudioContext() {
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) return null;
+    if (!audioCtx) {
+      audioCtx = new AudioCtor();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function unlockAudio() {
+    getAudioContext();
+  }
+
+  function playTone({ freq, start = 0, duration = 0.25, type = 'sine', gain = 0.18, endFreq = null }) {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const t0 = ctx.currentTime + start;
+    const osc = ctx.createOscillator();
+    const vol = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    if (endFreq) {
+      osc.frequency.exponentialRampToValueAtTime(endFreq, t0 + duration);
+    }
+    vol.gain.setValueAtTime(0.0001, t0);
+    vol.gain.exponentialRampToValueAtTime(gain, t0 + 0.012);
+    vol.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    osc.connect(vol);
+    vol.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + duration + 0.03);
+  }
+
+  function playTing() {
+    // Crisp pleasant bell "ting" on adding a task
+    playTone({ freq: 1174.66, start: 0, duration: 0.42, type: 'sine', gain: 0.2 });
+    playTone({ freq: 2349.32, start: 0, duration: 0.26, type: 'triangle', gain: 0.07 });
+    playTone({ freq: 1567.98, start: 0.055, duration: 0.32, type: 'sine', gain: 0.12 });
+  }
+
+  function playDoneChime() {
+    // Gentle ascending chime when completing an activity
+    playTone({ freq: 659.25, start: 0, duration: 0.18, type: 'sine', gain: 0.14 });
+    playTone({ freq: 987.77, start: 0.08, duration: 0.32, type: 'sine', gain: 0.16 });
+  }
+
+  function playAlarmPattern(tone = state.settings.alarmTone) {
+    if (tone === 'soft') {
+      // Gentle rising arpeggio
+      playTone({ freq: 523.25, start: 0, duration: 0.45, type: 'sine', gain: 0.18 });
+      playTone({ freq: 659.25, start: 0.16, duration: 0.45, type: 'sine', gain: 0.18 });
+      playTone({ freq: 783.99, start: 0.32, duration: 0.55, type: 'sine', gain: 0.2 });
+      playTone({ freq: 1046.5, start: 0.48, duration: 0.7, type: 'sine', gain: 0.14 });
+      return;
+    }
+    if (tone === 'classic') {
+      // Clear repeating double-double alarm pulse
+      [0, 0.16, 0.42, 0.58, 0.84, 1.0].forEach((offset) => {
+        playTone({ freq: 880, start: offset, duration: 0.11, type: 'triangle', gain: 0.24 });
+      });
+      return;
+    }
+    // Warm Bell (default): resonant triple chime
+    [0, 0.38, 0.76].forEach((offset) => {
+      playTone({ freq: 783.99, start: offset, duration: 0.55, type: 'sine', gain: 0.22 });
+      playTone({ freq: 1567.98, start: offset, duration: 0.32, type: 'triangle', gain: 0.08 });
+    });
+  }
 
   // Date helpers
   function toDateKey(date) {
@@ -76,6 +182,12 @@
     const m = String(date.getMonth() + 1).padStart(2, '0');
     const d = String(date.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
+  }
+
+  function toTimeKey(date) {
+    const h = String(date.getHours()).padStart(2, '0');
+    const m = String(date.getMinutes()).padStart(2, '0');
+    return `${h}:${m}`;
   }
 
   function fromDateKey(key) {
@@ -116,13 +228,23 @@
             activities: parsed.activities,
             completions: parsed.completions || {},
             excluded: parsed.excluded || {},
+            settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
+            firedAlarms: parsed.firedAlarms || {},
+            snoozedAlarms: parsed.snoozedAlarms || {},
           };
         }
       }
     } catch (_) {
       // Fallback to empty state
     }
-    return { activities: [], completions: {}, excluded: {} };
+    return {
+      activities: [],
+      completions: {},
+      excluded: {},
+      settings: { ...DEFAULT_SETTINGS },
+      firedAlarms: {},
+      snoozedAlarms: {},
+    };
   }
 
   function saveState() {
@@ -159,8 +281,153 @@
       });
   }
 
+  // Alarms
+  function pruneOldFiredAlarms(todayKey) {
+    const cutoff = addDays(todayKey, -3);
+    for (const k of Object.keys(state.firedAlarms)) {
+      const datePart = k.slice(0, 10);
+      if (datePart < cutoff) delete state.firedAlarms[k];
+    }
+  }
+
+  function startAlarmRing(activity, dateKey) {
+    if (ringingActivity) return;
+    ringingActivity = activity;
+    ringingDateKey = dateKey;
+
+    el.alarmTimeLabel.textContent = activity.time ? formatTime(activity.time) : 'Reminder';
+    el.alarmTitle.textContent = activity.title;
+    if (activity.note) {
+      el.alarmNote.textContent = activity.note;
+      el.alarmNote.classList.remove('hidden');
+    } else {
+      el.alarmNote.classList.add('hidden');
+    }
+    el.alarmModal.classList.remove('hidden');
+
+    playAlarmPattern(state.settings.alarmTone);
+    if (navigator.vibrate) {
+      try {
+        navigator.vibrate([300, 150, 300]);
+      } catch (_) {}
+    }
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification(`Daily: ${activity.title}`, {
+          body: activity.time ? `Scheduled for ${formatTime(activity.time)}` : 'Time for your activity',
+          icon: 'apple-touch-icon.png',
+        });
+      } catch (_) {}
+    }
+
+    clearInterval(alarmLoopTimer);
+    clearTimeout(alarmStopTimer);
+    alarmLoopTimer = setInterval(() => {
+      playAlarmPattern(state.settings.alarmTone);
+      if (navigator.vibrate) {
+        try {
+          navigator.vibrate([250, 120, 250]);
+        } catch (_) {}
+      }
+    }, ALARM_REPEAT_MS);
+
+    alarmStopTimer = setTimeout(() => {
+      stopAlarmSoundOnly();
+    }, ALARM_AUTO_STOP_MS);
+  }
+
+  function stopAlarmSoundOnly() {
+    clearInterval(alarmLoopTimer);
+    clearTimeout(alarmStopTimer);
+    alarmLoopTimer = null;
+    alarmStopTimer = null;
+  }
+
+  function dismissAlarm() {
+    stopAlarmSoundOnly();
+    ringingActivity = null;
+    ringingDateKey = null;
+    el.alarmModal.classList.add('hidden');
+  }
+
+  function snoozeAlarm() {
+    if (!ringingActivity) return;
+    const id = ringingActivity.id;
+    state.snoozedAlarms[id] = Date.now() + SNOOZE_MS;
+    saveState();
+    dismissAlarm();
+    showToast('Snoozed for 5 minutes');
+  }
+
+  function completeFromAlarm() {
+    if (!ringingActivity) return;
+    const id = ringingActivity.id;
+    const dKey = ringingDateKey || toDateKey(new Date());
+    delete state.snoozedAlarms[id];
+    if (!isCompleted(id, dKey)) {
+      if (!state.completions[dKey]) state.completions[dKey] = [];
+      state.completions[dKey].push(id);
+    }
+    saveState();
+    dismissAlarm();
+    render();
+    if (state.settings.tingOnAdd) playDoneChime();
+    showToast('Activity completed');
+  }
+
+  function checkAlarms() {
+    if (!state.settings.alarmEnabled || ringingActivity) return;
+    const now = new Date();
+    const todayKey = toDateKey(now);
+    const nowTime = toTimeKey(now);
+    const nowMs = now.getTime();
+    let dirty = false;
+
+    // 1. Check snoozed alarms
+    for (const [actId, dueMs] of Object.entries(state.snoozedAlarms)) {
+      if (nowMs >= dueMs) {
+        delete state.snoozedAlarms[actId];
+        dirty = true;
+        const act = state.activities.find((a) => a.id === actId);
+        if (act && !isCompleted(act.id, todayKey)) {
+          saveState();
+          startAlarmRing(act, todayKey);
+          return;
+        }
+      }
+    }
+
+    // 2. Check scheduled alarms for today
+    const todays = getActivitiesForDate(todayKey);
+    for (const act of todays) {
+      if (!act.time || act.alarm === false) continue;
+      if (isCompleted(act.id, todayKey)) continue;
+      if (act.time !== nowTime) continue;
+
+      const fireKey = `${todayKey}:${act.id}:${act.time}`;
+      if (state.firedAlarms[fireKey]) continue;
+
+      state.firedAlarms[fireKey] = true;
+      pruneOldFiredAlarms(todayKey);
+      saveState();
+      startAlarmRing(act, todayKey);
+      return;
+    }
+
+    if (dirty) saveState();
+  }
+
+  function requestNotificationPermissionQuietly() {
+    if (!('Notification' in window)) return;
+    if (Notification.permission === 'default') {
+      try {
+        Notification.requestPermission().catch(() => {});
+      } catch (_) {}
+    }
+  }
+
   // Mutations
-  function addActivity({ title, time = '', category = 'general', repeatDaily = false, note = '' }) {
+  function addActivity({ title, time = '', category = 'general', repeatDaily = false, note = '', alarm = true }) {
     const trimmed = title.trim();
     if (!trimmed) return;
     const item = {
@@ -169,6 +436,7 @@
       time,
       category: CATEGORIES[category] ? category : 'general',
       repeatDaily: Boolean(repeatDaily),
+      alarm: alarm !== false,
       note: note.trim(),
       dateKey: selectedDate,
       createdAt: Date.now(),
@@ -176,6 +444,9 @@
     state.activities.push(item);
     saveState();
     render();
+    if (state.settings.tingOnAdd) {
+      playTing();
+    }
     showToast(item.repeatDaily ? 'Added daily routine' : 'Activity added');
   }
 
@@ -187,6 +458,10 @@
       list.splice(idx, 1);
     } else {
       list.push(id);
+      delete state.snoozedAlarms[id];
+      if (state.settings.tingOnAdd) {
+        playDoneChime();
+      }
     }
     saveState();
     render();
@@ -202,6 +477,7 @@
     }
 
     state.activities.splice(idx, 1);
+    delete state.snoozedAlarms[id];
     for (const dKey of Object.keys(state.completions)) {
       state.completions[dKey] = state.completions[dKey].filter((x) => x !== id);
     }
@@ -234,14 +510,12 @@
     for (const act of state.activities) {
       if (isVisibleOnDate(act, dateKey) && doneIds.has(act.id)) {
         if (act.repeatDaily) {
-          // For repeating activities, only uncheck/exclude today? Better: keep routine for future days, skip today.
           if (!state.excluded[dateKey]) state.excluded[dateKey] = [];
           if (!state.excluded[dateKey].includes(act.id)) {
             state.excluded[dateKey].push(act.id);
           }
           toKeep.push(act);
         }
-        // non-repeating activities are dropped
       } else {
         toKeep.push(act);
       }
@@ -255,6 +529,12 @@
   }
 
   // Rendering
+  function renderSoundButton() {
+    const anyOn = Boolean(state.settings.tingOnAdd || state.settings.alarmEnabled);
+    el.soundSettingsBtn.classList.toggle('is-active', anyOn);
+    el.soundSettingsBtn.classList.toggle('is-muted', !anyOn);
+  }
+
   function renderHeader() {
     const todayKey = toDateKey(new Date());
     const dateObj = fromDateKey(selectedDate);
@@ -287,6 +567,8 @@
     el.progressCircle.style.strokeDashoffset = String(offset);
     el.progressPct.textContent = `${pct}%`;
     el.progressCount.textContent = `${done}/${total}`;
+
+    renderSoundButton();
   }
 
   function renderWeekStrip() {
@@ -407,7 +689,10 @@
       if (item.time) {
         const timeEl = document.createElement('span');
         timeEl.className = 'meta-item';
-        timeEl.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
+        const showBell = state.settings.alarmEnabled && item.alarm !== false && !done;
+        timeEl.innerHTML = showBell
+          ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`
+          : `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
         timeEl.append(formatTime(item.time));
         meta.appendChild(timeEl);
       }
@@ -474,7 +759,7 @@
     renderList();
   }
 
-  // Modal
+  // Modals
   function openEditModal(id) {
     const item = state.activities.find((a) => a.id === id);
     if (!item) return;
@@ -484,6 +769,7 @@
     el.editCategory.value = item.category || 'general';
     el.editNote.value = item.note || '';
     el.editRepeat.checked = Boolean(item.repeatDaily);
+    el.editAlarm.checked = item.alarm !== false;
     el.editModal.classList.remove('hidden');
     el.editTitle.focus();
   }
@@ -491,6 +777,18 @@
   function closeEditModal() {
     editingId = null;
     el.editModal.classList.add('hidden');
+  }
+
+  function openSoundModal() {
+    unlockAudio();
+    el.settingTingEnabled.checked = Boolean(state.settings.tingOnAdd);
+    el.settingAlarmEnabled.checked = Boolean(state.settings.alarmEnabled);
+    el.settingAlarmTone.value = state.settings.alarmTone || 'bell';
+    el.soundModal.classList.remove('hidden');
+  }
+
+  function closeSoundModal() {
+    el.soundModal.classList.add('hidden');
   }
 
   // Toast
@@ -519,15 +817,25 @@
     showToast('Exported activities');
   }
 
+  // Unlock Web Audio on first user interaction (essential for iOS Safari)
+  ['pointerdown', 'touchstart', 'keydown'].forEach((evtName) => {
+    document.addEventListener(evtName, unlockAudio, { once: true, passive: true });
+  });
+
   // Event listeners
   el.activityForm.addEventListener('submit', (e) => {
     e.preventDefault();
+    unlockAudio();
     addActivity({
       title: el.activityInput.value,
       time: el.activityTime.value,
       category: el.activityCategory.value,
       repeatDaily: el.activityRepeat.checked,
+      alarm: true,
     });
+    if (el.activityTime.value && state.settings.alarmEnabled) {
+      requestNotificationPermissionQuietly();
+    }
     el.activityInput.value = '';
     el.activityTime.value = '';
     el.activityRepeat.checked = false;
@@ -565,15 +873,11 @@
   el.exportBtn.addEventListener('click', exportData);
   el.toastUndoBtn.addEventListener('click', undoDelete);
 
+  // Edit modal listeners
   el.closeModalBtn.addEventListener('click', closeEditModal);
   el.cancelEditBtn.addEventListener('click', closeEditModal);
   el.editModal.addEventListener('click', (e) => {
     if (e.target === el.editModal) closeEditModal();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !el.editModal.classList.contains('hidden')) {
-      closeEditModal();
-    }
   });
 
   el.editForm.addEventListener('submit', (e) => {
@@ -588,6 +892,7 @@
     item.category = el.editCategory.value;
     item.note = el.editNote.value.trim();
     item.repeatDaily = el.editRepeat.checked;
+    item.alarm = el.editAlarm.checked;
     saveState();
     closeEditModal();
     render();
@@ -599,6 +904,65 @@
     const id = editingId;
     closeEditModal();
     deleteActivity(id);
+  });
+
+  // Sound & Alarm modal listeners
+  el.soundSettingsBtn.addEventListener('click', openSoundModal);
+  el.closeSoundModalBtn.addEventListener('click', closeSoundModal);
+  el.soundDoneBtn.addEventListener('click', closeSoundModal);
+  el.soundModal.addEventListener('click', (e) => {
+    if (e.target === el.soundModal) closeSoundModal();
+  });
+
+  el.settingTingEnabled.addEventListener('change', () => {
+    state.settings.tingOnAdd = el.settingTingEnabled.checked;
+    saveState();
+    renderSoundButton();
+    if (state.settings.tingOnAdd) playTing();
+  });
+
+  el.settingAlarmEnabled.addEventListener('change', () => {
+    state.settings.alarmEnabled = el.settingAlarmEnabled.checked;
+    saveState();
+    render();
+    if (state.settings.alarmEnabled) {
+      requestNotificationPermissionQuietly();
+      playAlarmPattern(state.settings.alarmTone);
+    }
+  });
+
+  el.settingAlarmTone.addEventListener('change', () => {
+    state.settings.alarmTone = el.settingAlarmTone.value;
+    saveState();
+    playAlarmPattern(state.settings.alarmTone);
+  });
+
+  el.testTingBtn.addEventListener('click', () => {
+    unlockAudio();
+    playTing();
+  });
+
+  el.testAlarmBtn.addEventListener('click', () => {
+    unlockAudio();
+    playAlarmPattern(state.settings.alarmTone);
+  });
+
+  // Alarm modal listeners
+  el.alarmSnoozeBtn.addEventListener('click', snoozeAlarm);
+  el.alarmDismissBtn.addEventListener('click', dismissAlarm);
+  el.alarmDoneBtn.addEventListener('click', completeFromAlarm);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (!el.editModal.classList.contains('hidden')) closeEditModal();
+      if (!el.soundModal.classList.contains('hidden')) closeSoundModal();
+    }
+  });
+
+  // Check alarms every second and on returning to the app
+  setInterval(checkAlarms, 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkAlarms();
   });
 
   // PWA install prompt
@@ -617,8 +981,11 @@
   });
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      reg.update().catch(() => {});
+    }).catch(() => {});
   }
 
   render();
+  checkAlarms();
 })();

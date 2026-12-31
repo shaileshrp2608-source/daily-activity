@@ -4,14 +4,16 @@
   const STORAGE_KEY = 'daily_activity_app_v1';
   const RING_CIRCUMFERENCE = 2 * Math.PI * 24;
   const ALARM_AUTO_STOP_MS = 60000;
-  const ALARM_REPEAT_MS = 2600;
+  const ALARM_REPEAT_MS = 3800;
   const SNOOZE_MS = 5 * 60 * 1000;
 
   const DEFAULT_SETTINGS = {
     tingOnAdd: true,
     alarmEnabled: true,
-    alarmTone: 'bell',
+    alarmTone: 'oe_muji',
   };
+
+  const VALID_TONES = new Set(['oe_muji', 'apple', 'nokia', 'oe_bhai']);
 
   const CATEGORIES = {
     general: 'General',
@@ -153,27 +155,93 @@
     playTone({ freq: 987.77, start: 0.08, duration: 0.32, type: 'sine', gain: 0.16 });
   }
 
+  function speakPhrase(devaText, latinText) {
+    // Attention double-chime before speaking
+    playTone({ freq: 987.77, start: 0, duration: 0.14, type: 'sine', gain: 0.18 });
+    playTone({ freq: 1318.51, start: 0.1, duration: 0.22, type: 'sine', gain: 0.2 });
+
+    if (!('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const neVoice = voices.find((v) => /^ne(-|_|$)/i.test(v.lang));
+      const hiVoice = voices.find((v) => /^hi(-|_|$)/i.test(v.lang));
+      const chosen = neVoice || hiVoice || null;
+
+      const utter = new SpeechSynthesisUtterance(chosen ? devaText : latinText);
+      if (chosen) {
+        utter.voice = chosen;
+        utter.lang = chosen.lang;
+      } else {
+        utter.lang = 'en-IN';
+      }
+      utter.rate = 0.96;
+      utter.pitch = 1.05;
+      utter.volume = 1;
+      window.speechSynthesis.speak(utter);
+    } catch (_) {}
+  }
+
+  function playAppleNotification() {
+    // Crisp glassy Tri-tone inspired notification chime
+    const notes = [
+      { f: 1174.66, t: 0.0, d: 0.22 },   // D6
+      { f: 1567.98, t: 0.11, d: 0.24 },  // G6
+      { f: 1318.51, t: 0.22, d: 0.48 },  // E6
+    ];
+    for (const n of notes) {
+      playTone({ freq: n.f, start: n.t, duration: n.d, type: 'sine', gain: 0.22 });
+      playTone({ freq: n.f * 2, start: n.t, duration: n.d * 0.65, type: 'triangle', gain: 0.06 });
+    }
+  }
+
+  function playNokiaTune() {
+    // Classic Nokia-style melody synthesized via Web Audio
+    const step = 0.125;
+    const seq = [
+      { f: 1318.51, t: 0, d: 0.12 },  // E6
+      { f: 1174.66, t: 1, d: 0.12 },  // D6
+      { f: 739.99, t: 2, d: 0.23 },   // F#5
+      { f: 830.61, t: 4, d: 0.23 },   // G#5
+      { f: 1108.73, t: 6, d: 0.12 },  // C#6
+      { f: 987.77, t: 7, d: 0.12 },   // B5
+      { f: 587.33, t: 8, d: 0.23 },   // D5
+      { f: 659.25, t: 10, d: 0.23 },  // E5
+      { f: 987.77, t: 12, d: 0.12 },  // B5
+      { f: 880.0, t: 13, d: 0.12 },   // A5
+      { f: 554.37, t: 14, d: 0.23 },  // C#5
+      { f: 659.25, t: 16, d: 0.23 },  // E5
+      { f: 880.0, t: 18, d: 0.45 },   // A5
+    ];
+    for (const n of seq) {
+      playTone({ freq: n.f, start: n.t * step, duration: n.d, type: 'square', gain: 0.085 });
+      playTone({ freq: n.f, start: n.t * step, duration: n.d, type: 'triangle', gain: 0.1 });
+    }
+  }
+
+  function normalizeTone(tone) {
+    return VALID_TONES.has(tone) ? tone : 'oe_muji';
+  }
+
   function playAlarmPattern(tone = state.settings.alarmTone) {
-    if (tone === 'soft') {
-      // Gentle rising arpeggio
-      playTone({ freq: 523.25, start: 0, duration: 0.45, type: 'sine', gain: 0.18 });
-      playTone({ freq: 659.25, start: 0.16, duration: 0.45, type: 'sine', gain: 0.18 });
-      playTone({ freq: 783.99, start: 0.32, duration: 0.55, type: 'sine', gain: 0.2 });
-      playTone({ freq: 1046.5, start: 0.48, duration: 0.7, type: 'sine', gain: 0.14 });
+    const t = normalizeTone(tone);
+    if (t === 'oe_muji') {
+      speakPhrase('ओए मुजी काम गर', 'Oe muji kaam gar');
       return;
     }
-    if (tone === 'classic') {
-      // Clear repeating double-double alarm pulse
-      [0, 0.16, 0.42, 0.58, 0.84, 1.0].forEach((offset) => {
-        playTone({ freq: 880, start: offset, duration: 0.11, type: 'triangle', gain: 0.24 });
-      });
+    if (t === 'oe_bhai') {
+      speakPhrase('ओए ओए भाइ काम गर', 'Oe oe bhai kaam gar');
       return;
     }
-    // Warm Bell (default): resonant triple chime
-    [0, 0.38, 0.76].forEach((offset) => {
-      playTone({ freq: 783.99, start: offset, duration: 0.55, type: 'sine', gain: 0.22 });
-      playTone({ freq: 1567.98, start: offset, duration: 0.32, type: 'triangle', gain: 0.08 });
-    });
+    if (t === 'apple') {
+      playAppleNotification();
+      return;
+    }
+    if (t === 'nokia') {
+      playNokiaTune();
+      return;
+    }
+    playAppleNotification();
   }
 
   // Date helpers
@@ -228,7 +296,11 @@
             activities: parsed.activities,
             completions: parsed.completions || {},
             excluded: parsed.excluded || {},
-            settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
+            settings: {
+              ...DEFAULT_SETTINGS,
+              ...(parsed.settings || {}),
+              alarmTone: normalizeTone((parsed.settings || {}).alarmTone),
+            },
             firedAlarms: parsed.firedAlarms || {},
             snoozedAlarms: parsed.snoozedAlarms || {},
           };
@@ -341,6 +413,11 @@
     clearTimeout(alarmStopTimer);
     alarmLoopTimer = null;
     alarmStopTimer = null;
+    if ('speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) {}
+    }
   }
 
   function dismissAlarm() {
@@ -781,9 +858,12 @@
 
   function openSoundModal() {
     unlockAudio();
+    if ('speechSynthesis' in window && window.speechSynthesis.getVoices) {
+      try { window.speechSynthesis.getVoices(); } catch (_) {}
+    }
     el.settingTingEnabled.checked = Boolean(state.settings.tingOnAdd);
     el.settingAlarmEnabled.checked = Boolean(state.settings.alarmEnabled);
-    el.settingAlarmTone.value = state.settings.alarmTone || 'bell';
+    el.settingAlarmTone.value = normalizeTone(state.settings.alarmTone);
     el.soundModal.classList.remove('hidden');
   }
 
